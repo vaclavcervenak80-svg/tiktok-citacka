@@ -17,7 +17,7 @@ Note: the public source does not include the signing key, large binary libraries
 
 ## Looking for a developer
 
-We are looking for a developer to improve this reader. Please suggest changes through Issues and Pull Requests. Send the improved app back as a Pull Request. Every Pull Request is reviewed first; unreviewed code is not merged automatically.
+Show us how you can improve this app. We are looking for a developer to improve this reader. Please suggest changes through Issues and Pull Requests. Send the improved app back as a Pull Request. Every Pull Request is reviewed first; unreviewed code is not merged automatically.
 
 ## Po slovensky
 
