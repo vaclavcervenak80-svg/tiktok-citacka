@@ -1,0 +1,55 @@
+TikTok Live čítačka 4.0.0 – návod
+
+Inštalácia na Samsung Galaxy A54:
+1. Stiahni Citacka.apk do telefónu.
+2. Otvor súbor a povoľ inštaláciu z tohto zdroja, ak sa telefón spýta.
+3. Nainštaluj. Aplikácia sa nainštaluje cez staršiu verziu, nastavenia zostanú.
+4. Pri prvom spustení prejdi sprievodcu: meno, TikTok @meno, pohotovosť.
+5. Stlač obrovské ŠTART. Komentáre číta vstavaný Vaškov hlas (Piper) bez internetu.
+   Google hlas je záloha v Nastaveniach, sekcia Zvuky a udalosti.
+
+Používanie:
+- ŠTART/STOP: Stop okamžite zastaví hlas a vyčistí frontu.
+- Preskočiť aktuálny komentár, Stlmiť na 10 minút.
+- Čakať na začiatok LIVE: pohotovosť kontroluje stream a po začiatku číta.
+- Nastavenia: Hlas, Filtre, Zobrazenie, Zvuky a udalosti, Účet, Pohotovosť.
+- Udalosti: darčeky (combo sa spája), nový sledovateľ, zdieľanie, lajky,
+  príchod diváka, koniec streamu. Každá má zvuk, hlasitosť, prioritu,
+  limit za minútu a šablónu {meno} {darcek} {pocet} {lajky} {text}.
+  Vlastný zvuk: Importovať mp3/wav/ogg.
+- Účet email+heslo je bez Firebase len v telefóne (LOCAL_ONLY).
+  Heslo sa neukladá čitateľne, len ako hash.
+
+Zostavenie APK zo zdrojového kódu:
+1. Nainštaluj Android Studio alebo JDK 17 a Android SDK 35.
+2. V priečinku projektu spusti: ./gradlew :app:assembleDebug
+3. APK nájdeš v app/build/outputs/apk/debug/app-debug.apk
+4. Testy: ./gradlew :app:testDebugUnitTest
+
+Firebase (nepovinné, teraz nie je zapnuté):
+1. Vytvor projekt na console.firebase.google.com, pridaj Android aplikáciu
+   s balíkom sk.tiktoklive.reader2026.
+2. Stiahni google-services.json do priečinka app/.
+3. Odtlačok SHA-1 získaš príkazom:
+   SHA-1 vlož vo Firebase konzole pri Android aplikácii.
+4. Zapni Authentication > Email/Password a Firestore Database.
+5. Pravidlá Firestore nahraj zo súboru firestore.rules v projekte.
+6. Pridaj Firebase závislosti a plugin google-services, potom zostav znova.
+Bez týchto krokov aplikácia beží v režime LOCAL_ONLY a nič neposiela na server.
+
+Obmedzenia úprimne:
+- TikTok nemá oficiálne API pre live chat. Pripojenie je neoficiálne
+  (TikTokLiveJava + podpisovací server Euler) a môže prestať fungovať,
+  keď TikTok zmení protokol. Nikto nevie zaručiť, že pôjde vždy.
+- Knižnica posiela udalosti komentár, darček, follow, share, like, join
+  a odpojenie. Na skutočnom LIVE to ešte nebolo overené na telefóne.
+- Vstavaný hlas zväčšuje APK približne na 90 MB.
+
+Stabilita:
+- Služba na pozadí je START_STICKY, wake lock max 4 hodiny.
+- WorkManager strážca kontroluje beh každých 15 minút.
+- Po 3 pádoch za sebou bezpečný režim, diagnostika v Nastaveniach
+  (bez osobných údajov), Samsung batéria: Neobmedzené.
+Chaos testy úprimne: merané boli len jednotkové testy (backoff,
+circuit breaker, fronta, filtre). Nemerané na telefóne: výpadok siete,
+zabitie aplikácie Samsungom, dlhý LIVE, TTS pád, tlak pamäte.

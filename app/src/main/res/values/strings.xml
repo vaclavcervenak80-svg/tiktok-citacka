@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CitajNahlas LIVE</string>
+    <string name="username_label">@TikTok meno</string>
+    <string name="start">ŠTART</string>
+    <string name="stop">STOP</string>
+    <string name="skip">Preskočiť aktuálny komentár</string>
+    <string name="settings">Nastavenia</string>
+    <string name="back">Späť</string>
+    <string name="comments">Komentáre</string>
+    <string name="no_comments">Zatiaľ žiadne komentáre. Zadaj meno a stlač ŠTART.</string>
+    <string name="reading_now">Práve sa číta</string>
+    <string name="skipped">Preskočené: %1$s</string>
+    <string name="queue">Vo fronte: %1$d</string>
+</resources>

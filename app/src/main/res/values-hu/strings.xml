@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CitajNahlas LIVE</string>
+    <string name="username_label">@TikTok név</string>
+    <string name="start">START</string>
+    <string name="stop">STOP</string>
+    <string name="skip">Aktuális kommentár átugrása</string>
+    <string name="settings">Beállítások</string>
+    <string name="back">Vissza</string>
+    <string name="comments">Kommentárok</string>
+    <string name="no_comments">Még nincsenek kommentárok. Írj be egy nevet, és nyomd meg a START gombot.</string>
+    <string name="reading_now">Most olvassa</string>
+    <string name="skipped">Átugorva: %1$s</string>
+    <string name="queue">Sorban: %1$d</string>
+</resources>

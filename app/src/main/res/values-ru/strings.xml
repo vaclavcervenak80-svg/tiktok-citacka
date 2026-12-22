@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CitajNahlas LIVE</string>
+    <string name="username_label">@Имя TikTok</string>
+    <string name="start">СТАРТ</string>
+    <string name="stop">СТОП</string>
+    <string name="skip">Пропустить текущий комментарий</string>
+    <string name="settings">Настройки</string>
+    <string name="back">Назад</string>
+    <string name="comments">Комментарии</string>
+    <string name="no_comments">Комментариев пока нет. Введите имя и нажмите СТАРТ.</string>
+    <string name="reading_now">Сейчас читается</string>
+    <string name="skipped">Пропущено: %1$s</string>
+    <string name="queue">В очереди: %1$d</string>
+</resources>

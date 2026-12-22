@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CitajNahlas LIVE</string>
+    <string name="username_label">@TikTok-Name</string>
+    <string name="start">START</string>
+    <string name="stop">STOPP</string>
+    <string name="skip">Aktuellen Kommentar überspringen</string>
+    <string name="settings">Einstellungen</string>
+    <string name="back">Zurück</string>
+    <string name="comments">Kommentare</string>
+    <string name="no_comments">Noch keine Kommentare. Gib einen Namen ein und drücke START.</string>
+    <string name="reading_now">Wird gerade vorgelesen</string>
+    <string name="skipped">Übersprungen: %1$s</string>
+    <string name="queue">In der Warteschlange: %1$d</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CitajNahlas LIVE</string>
+    <string name="username_label">@Nazwa TikTok</string>
+    <string name="start">START</string>
+    <string name="stop">STOP</string>
+    <string name="skip">Pomiń bieżący komentarz</string>
+    <string name="settings">Ustawienia</string>
+    <string name="back">Wstecz</string>
+    <string name="comments">Komentarze</string>
+    <string name="no_comments">Brak komentarzy. Wpisz nazwę i naciśnij START.</string>
+    <string name="reading_now">Teraz czytane</string>
+    <string name="skipped">Pominięto: %1$s</string>
+    <string name="queue">W kolejce: %1$d</string>
+</resources>
