@@ -1,0 +1,13 @@
+Fázy:
+1. Príprava štruktúry a sémantického HTML s dôrazom na prístupnosť (ARIA atribúty, veľké ovládacie prvky).
+2. Implementácia CSS štýlov pre maximálny kontrast, veľké typáče a jasný vizuálny fokus.
+3. Kódovanie JavaScript logiky pre správu stavu, simuláciu/príjem TikTok Live udalostí a oznamovanie zmien cez `aria-live`.
+4. Integrácia a finálne testovanie prístupnosti v TalkBack prostredí.
+
+Obrazovky (v TalkBack poradí):
+1. Hlavička aplikácie (Názov: "TikTok Live Čítačka", stav pripojenia).
+2. Ovládací panel / Hlavné tlačidlá ("Spustiť/Zastaviť počúvanie", "Zopakovať posledný komentár", "Vymazať históriu").
+3. Živý zoznam komentárov (Live feed s oznamovaním každého nového príspevku cez `aria-live="polite"`).
+
+Riziká: Zasekávanie `aria-live` pri príliš rýchlom prichádzaní komentárov (riešenie: debouncing/fronta správ).
+Poradie práce: Najskôr HTML kostra, následne CSS, potom JS logika a prístupnosť.
