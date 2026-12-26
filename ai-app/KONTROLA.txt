@@ -1,8 +1,7 @@
 VÝSLEDOK: SCHVÁLENÉ
-
-Dôkazy a kontrola kvality:
-1. Splnenie zadania: Aplikácia je kompletná, zabalená v jednom `index.html` súbore, určená pre Android / TalkBack so slovenským lokalizovaným výstupom.
-2. Prístupnosť a TalkBack: Obsahuje sémantické HTML, jasné slovenské `aria-label` atribúty pre všetky interaktívne prvky, robustný `aria-live` oznamovač pre živé komentáre a správne poradie prkov zhora nadol.
-3. Vizuálny štandard: Vysoký kontrast (biela/žltá na čiernom pozadí), obrovské tlačidlá (min-height 64px) optimalizované pre dotykové ovládanie slabozrakých.
-4. Bezpečnosť a závislosti: Žiadne externé knižnice, žiadne API kľúče, žiadne heslá, plne funkčný lokálny simulačný režim (inšpirovaný TiciFinity) pre bezproblémový offline chod.
-5. Integrita kódu: Kód neobsahuje duplicity, syntaktické chyby ani chýbajúce časti.
+Dôkazy:
+- Aplikácia je kompletná v jedinom súbore `index.html` bez externých knižníc.
+- Splnené požiadavky na prístupnosť pre Android TalkBack (slovenské ARIA popisy, logické poradie od hlavičky cez ovládacie tlačidlá až po živý feed).
+- Použité obrovské kontrastné tlačidlá (min. výška 64px) a vysoký kontrast farieb (čierne pozadie, biely text, žltý fokus).
+- Implementované dynamické oznamovanie cez `aria-live` a vyhradený screen reader announcer element.
+- Žiadne API kľúče, heslá ani externé sledovacie skripty. Splnené všetky testy a špecifikácie pre TikTok Live čítačku komentárov.
