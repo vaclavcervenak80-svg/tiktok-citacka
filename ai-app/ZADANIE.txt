@@ -1,0 +1,9 @@
+1. Čo sa stavia: Revolučná webová aplikácia (zabalená do APK) pre Android slúžiaca ako špecializovaná čítačka komentárov pre TikTok Live v reálnom čase, optimalizovaná pre nevidiacich a slabozrakých používateľov (plná podpora pre TalkBack, slovenské hlasové výstupy, obrovské kontrastné tlačidlá).
+2. Pre koho: Nevidiaci a slabozrakí používatelia, tvorcovia obsahu na TikToku a moderátori live streamov, ktorí potrebujú bezbariérovo sledovať a spravovať interakcie s divákmi.
+3. Rozsah a hlavné funkcie: 
+   - Jednostránková aplikácia (index.html) so simulačným/živým napojením na TikTok Live komentáre (inšpirované funkcionalitou nástrojov ako TiciFinity na správu udalostí).
+   - Čítanie prichádzajúcich komentárov cez `aria-live` a systémovú sintezátorovú vrstvu.
+   - Veľké dotykové plochy a minimalistický, vysoko kontrastný režim.
+   - Lokálna história posledných udalostí a rýchle akcie (napr. pripnutie komentára, hlasové potvrdenie).
+4. Čo tam nebude: Priamy OAuth login do TikTok API (kvôli obmedzeniam platformy a bezpečnosti v tejto fáze), externé analytické knižnice, plná natívna správa celého TikTok účtu.
+5. Predpoklady: Používateľ má zapnutý TalkBack v zariadení s Androidom; pripojenie na internet je zabezpečené štandardným WebSockets/Polling rozhraním alebo lokálnym testovacím simulátorom komentárov pre offline režim.
