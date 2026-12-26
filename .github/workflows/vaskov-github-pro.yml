@@ -1,0 +1,766 @@
+name: Vaskov GitHub Pro - Postav APK
+run-name: Vaskov build ${{ inputs.znacka }}
+on:
+  workflow_dispatch:
+    inputs:
+      nazov_aplikacie:
+        description: Nazov aplikacie
+        required: false
+        default: Moja aplikacia
+      typ:
+        description: Typ projektu z aplikacie
+        required: false
+        default: ''
+      koren:
+        description: Koren projektu v ZIP
+        required: false
+        default: ''
+      znacka:
+        description: Jedinecna znacka behu
+        required: false
+        default: ''
+permissions:
+  contents: write
+concurrency:
+  group: vaskov-github-pro
+  cancel-in-progress: false
+jobs:
+  postav:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: true
+          packages: 'platform-tools platforms;android-35 platforms;android-34 build-tools;35.0.0'
+      - name: Priprav Android SDK
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager 'platform-tools' 'platforms;android-35' 'platforms;android-34' 'build-tools;35.0.0'
+          echo "ANDROID_HOME=$ANDROID_HOME"
+      - name: Rozbal a rozpoznaj projekt
+        id: typ
+        run: |
+          set -e
+          mkdir -p projekt vystup
+          unzip -q -o nahraty-projekt.zip -d projekt
+          cat > /tmp/rozpoznaj.py <<'PYEOF'
+          # DETECT_START
+          import os, sys
+          root = 'projekt'
+          files = []
+          for dp, dns, fns in os.walk(root):
+              dns[:] = [d for d in dns if d not in ('.git','node_modules','.gradle','.dart_tool','__MACOSX','build')]
+              for f in fns:
+                  p = os.path.relpath(os.path.join(dp, f), root).replace(os.sep, '/')
+                  files.append(p)
+          def read(p):
+              try:
+                  with open(os.path.join(root, p), encoding='utf-8', errors='ignore') as fh:
+                      return fh.read(65536)
+              except Exception:
+                  return ''
+          def has(rel):
+              return any(f.lower() == rel.lower() for f in files)
+          def depth(r):
+              return 0 if not r else r.count('/') + 1
+          best = None
+          for path in files:
+              low = path.lower()
+              base = low.rsplit('/', 1)[-1]
+              d = path.rsplit('/', 1)[0] if '/' in path else ''
+              typ, prio, r = None, 99, d
+              if base == 'pubspec.yaml':
+                  c = read(path)
+                  if 'flutter' in c or has((d + '/' if d else '') + 'lib/main.dart'):
+                      typ, prio = 'flutter', 1
+              elif base == 'project.godot':
+                  typ, prio = 'godot', 2
+              elif base == 'package.json':
+                  c = read(path)
+                  if '@capacitor' in c:
+                      typ, prio = 'capacitor', 3
+                  elif 'react-native' in c or '"expo"' in c or any(f.lower().startswith(((d + '/') if d else '') + 'android/') for f in files):
+                      typ, prio = 'reactnative', 3
+                  elif has((d + '/' if d else '') + 'index.html'):
+                      typ, prio = 'html', 9
+              elif base in ('settings.gradle','settings.gradle.kts','gradlew','gradlew.bat'):
+                  typ, prio = 'gradle', 4
+              elif base in ('build.gradle','build.gradle.kts'):
+                  if d == 'app' or d.endswith('/app'):
+                      r = d.rsplit('/', 1)[0] if '/' in d else ''
+                  typ, prio = 'gradle', 6
+              elif base == 'androidmanifest.xml':
+                  if low.endswith('/src/main/androidmanifest.xml'):
+                      r = path[:len(path) - len('/src/main/AndroidManifest.xml')]
+                      if r.endswith('/app'):
+                          r = r.rsplit('/', 1)[0] if '/' in r else ''
+                  typ, prio = 'manual', 7
+              elif base == 'buildozer.spec':
+                  typ, prio = 'python', 5
+              elif base == 'main.py':
+                  typ, prio = 'python', 8
+              elif base in ('cmakelists.txt','android.mk','application.mk'):
+                  typ, prio = 'cndk', 8
+              elif base.endswith(('.c','.cpp','.cc','.cxx')):
+                  typ, prio = 'cndk', 8
+                  leaf = d.rsplit('/', 1)[-1] if d else ''
+                  if leaf in ('src','cpp','jni'):
+                      r = d.rsplit('/', 1)[0] if '/' in d else ''
+              elif base == 'index.html':
+                  typ, prio = 'html', 9
+              elif low.endswith('projectsettings/projectversion.txt'):
+                  typ, prio = 'unity', 10
+                  r = path[:low.index('/projectsettings/')] if '/projectsettings/' in low else ''
+              if typ:
+                  score = depth(r) * 100 + prio
+                  if best is None or score < best[0]:
+                      best = (score, typ, r, path)
+          if best is not None and best[1] == 'manual':
+              pre = (best[2] + '/') if best[2] else ''
+              has_java = any(f.lower().startswith(pre.lower()) and f.lower().endswith(('.java','.kt')) for f in files)
+              has_c = any(f.lower().startswith(pre.lower()) and f.lower().endswith(('.c','.cpp','.cc','.cxx','cmakelists.txt','android.mk')) for f in files)
+              if not has_java and has_c:
+                  best = (best[0], 'cndk', best[2], best[3])
+          if best is None:
+              print('typ=neznamy')
+              print('koren=')
+              print('Subory v ZIP:', ', '.join(files[:40]), file=sys.stderr)
+          else:
+              print('typ=' + best[1])
+              print('koren=' + best[2])
+              print('Rozpoznane podla: ' + best[3], file=sys.stderr)
+          # DETECT_END
+
+          PYEOF
+          if [ -n "${{ inputs.typ }}" ] && [ "${{ inputs.typ }}" != 'neznamy' ]; then
+            printf 'typ=%s\nkoren=%s\n' "${{ inputs.typ }}" "${{ inputs.koren }}" > /tmp/typ.txt
+            echo 'Typ a koren z aplikacie:'
+          else
+            python3 /tmp/rozpoznaj.py > /tmp/typ.txt
+          fi
+          cat /tmp/typ.txt
+          cat /tmp/typ.txt >> "$GITHUB_OUTPUT"
+          ls -la projekt | head -30
+      - name: Flutter
+        if: steps.typ.outputs.typ == 'flutter'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Node pre React Native
+        if: steps.typ.outputs.typ == 'reactnative'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Gradle zo servera (ked ZIP nema gradlew)
+        if: steps.typ.outputs.typ == 'gradle' || steps.typ.outputs.typ == 'reactnative' || steps.typ.outputs.typ == 'capacitor'
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+      - name: Python pre Buildozer
+        if: steps.typ.outputs.typ == 'python'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Postav APK
+        env:
+          NAZOV: ${{ inputs.nazov_aplikacie }}
+          TYP: ${{ steps.typ.outputs.typ }}
+          KOREN: ${{ steps.typ.outputs.koren }}
+        run: |
+          cat > /tmp/postav.sh <<'SHEOF'
+          #!/bin/bash
+          set -e
+          NAZOV="${NAZOV:-Moja aplikacia}"
+          PROJEKT="projekt"
+          if [ -n "$KOREN" ]; then PROJEKT="projekt/$KOREN"; fi
+          echo "Typ: $TYP  Koren: $PROJEKT  Nazov: $NAZOV"
+          mkdir -p vystup
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
+          PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-* 2>/dev/null | sort -V | tail -1)/android.jar
+          podpis() {
+            # podpise APK debug klucom, ak este podpisane nie je
+            if "$BT/apksigner" verify "$1" >/dev/null 2>&1; then echo "APK uz je podpisane."; return; fi
+            keytool -genkeypair -keystore /tmp/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1 || true
+            "$BT/zipalign" -f -p 4 "$1" /tmp/aligned.apk
+            "$BT/apksigner" sign --ks /tmp/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out /tmp/signed.apk /tmp/aligned.apk
+            mv /tmp/signed.apk "$1"
+          }
+          zober_apk() {
+            # $1 = priecinok, kde hladat APK; vyberie debug, nie unsigned
+            local najdene
+            najdene=$(find "$1" -path '*/outputs/apk/*' -name '*.apk' ! -name '*unsigned*' 2>/dev/null | head -1)
+            if [ -z "$najdene" ]; then najdene=$(find "$1" -name '*.apk' ! -name '*unsigned*' 2>/dev/null | head -1); fi
+            if [ -z "$najdene" ]; then najdene=$(find "$1" -name '*.apk' 2>/dev/null | head -1); fi
+            if [ -z "$najdene" ]; then echo 'CHYBA: Stavba skoncila, ale APK sa nenaslo.'; exit 1; fi
+            cp "$najdene" vystup/Aplikacia.apk
+            podpis vystup/Aplikacia.apk
+          }
+          gradle_prikaz() {
+            if [ -f gradlew ] && [ -f gradle/wrapper/gradle-wrapper.jar ]; then
+              chmod +x gradlew; echo './gradlew'
+            elif command -v gradle >/dev/null 2>&1; then
+              echo 'gradle'
+            elif [ -f gradlew ]; then
+              chmod +x gradlew; echo './gradlew'
+            else
+              echo 'CHYBA: ZIP nema gradlew ani gradle wrapper.' >&2; exit 1
+            fi
+          }
+          instaluj_ndk() {
+            for D in "$ANDROID_NDK_HOME" "$ANDROID_NDK_ROOT" "$ANDROID_HOME"/ndk/*; do
+              if [ -n "$D" ] && [ -d "$D/toolchains/llvm" ]; then export ANDROID_NDK_HOME="$D" ANDROID_NDK_ROOT="$D"; echo "NDK uz je: $D"; return; fi
+            done
+            echo 'Instalujem Android NDK a CMake pre C/C++ kod...'
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+            for D in "$ANDROID_HOME"/ndk/*; do if [ -d "$D/toolchains/llvm" ]; then export ANDROID_NDK_HOME="$D" ANDROID_NDK_ROOT="$D"; fi; done
+            echo "NDK: $ANDROID_NDK_HOME"
+          }
+          if [ "$TYP" = 'cndk' ]; then instaluj_ndk;
+          elif [ "$TYP" = 'gradle' ] || [ "$TYP" = 'reactnative' ] || [ "$TYP" = 'capacitor' ] || [ "$TYP" = 'manual' ]; then
+            if find "$PROJEKT" \( -iname CMakeLists.txt -o -iname Android.mk -o -name '*.c' -o -name '*.cpp' \) -not -path '*/node_modules/*' 2>/dev/null | grep -q .; then instaluj_ndk; fi
+          fi
+          case "$TYP" in
+            gradle)
+              cd "$PROJEKT"
+              if [ ! -f settings.gradle ] && [ ! -f settings.gradle.kts ]; then
+                echo "rootProject.name = 'Aplikacia'" > settings.gradle
+                if [ -d app ]; then echo "include ':app'" >> settings.gradle; fi
+                echo 'Doplneny chybajuci settings.gradle.'
+              fi
+              rm -f local.properties
+              if [ -f gradle.properties ]; then sed -i '/org.gradle.java.home/d' gradle.properties; fi
+              G=$(gradle_prikaz)
+              echo "Gradle prikaz: $G"
+              $G assembleDebug --stacktrace
+              cd "$GITHUB_WORKSPACE"
+              zober_apk "$PROJEKT"
+              ;;
+            flutter)
+              cd "$PROJEKT"
+              if [ ! -d android ]; then flutter create --platforms=android --project-name aplikacia . ; fi
+              flutter pub get
+              flutter build apk --debug
+              cd "$GITHUB_WORKSPACE"
+              APK=$(find "$PROJEKT/build/app/outputs/flutter-apk" -name 'app-debug.apk' | head -1)
+              if [ -z "$APK" ]; then APK=$(find "$PROJEKT/build/app/outputs/flutter-apk" -name '*.apk' | head -1); fi
+              cp "$APK" vystup/Aplikacia.apk
+              ;;
+            reactnative)
+              cd "$PROJEKT"
+              if [ -f yarn.lock ]; then corepack enable; yarn install --frozen-lockfile || yarn install;
+              elif [ -f pnpm-lock.yaml ]; then corepack enable; pnpm install --no-frozen-lockfile;
+              elif [ -f package-lock.json ]; then npm ci --legacy-peer-deps || npm install --legacy-peer-deps;
+              else npm install --legacy-peer-deps; fi
+              if [ ! -d android ]; then
+                echo 'Android priecinok chyba, skusam Expo prebuild.'
+                npx --yes expo prebuild --platform android --no-install
+              fi
+              cd android
+              rm -f local.properties
+              if [ -f gradle.properties ]; then sed -i '/org.gradle.java.home/d' gradle.properties; fi
+              G=$(gradle_prikaz)
+              $G assembleDebug --stacktrace
+              cd "$GITHUB_WORKSPACE"
+              zober_apk "$PROJEKT/android"
+              ;;
+            capacitor)
+              cd "$PROJEKT"
+              if [ -f package-lock.json ]; then npm ci --legacy-peer-deps || npm install --legacy-peer-deps; else npm install --legacy-peer-deps; fi
+              if grep -q '"build"' package.json; then npm run build || true; fi
+              if [ ! -d android ]; then npx --yes cap add android; fi
+              npx --yes cap sync android
+              cd android
+              rm -f local.properties
+              G=$(gradle_prikaz)
+              $G assembleDebug --stacktrace
+              cd "$GITHUB_WORKSPACE"
+              zober_apk "$PROJEKT/android"
+              ;;
+            html)
+              bash /tmp/postav-web.sh "$PROJEKT" "$NAZOV"
+              ;;
+            manual)
+              bash /tmp/postav-manual.sh "$PROJEKT" "$NAZOV"
+              ;;
+            cndk)
+              bash /tmp/postav-c.sh "$PROJEKT" "$NAZOV"
+              ;;
+            godot)
+              bash /tmp/postav-godot.sh "$PROJEKT" "$NAZOV"
+              ;;
+            python)
+              bash /tmp/postav-python.sh "$PROJEKT" "$NAZOV"
+              ;;
+            unity)
+              echo 'CHYBA: Toto je Unity projekt. Tato stavba Unity nevie postavit.'
+              exit 1
+              ;;
+            *)
+              echo 'CHYBA: ZIP neobsahuje podporovany Android projekt.'
+              echo 'Podporovane: Gradle Java/Kotlin aj s C/C++ (NDK/CMake), cisty C/C++ projekt (CMakeLists.txt, Android.mk alebo .c/.cpp s android_main), Flutter, React Native/Expo, Godot, HTML, Java/Kotlin zdroj aj s C kniznicou, Python.'
+              echo 'Obsah ZIP:'
+              find projekt -maxdepth 3 | head -60
+              exit 1
+              ;;
+          esac
+          ls -la vystup
+          echo APK_HOTOVE
+
+          SHEOF
+          cat > /tmp/postav-web.sh <<'WEBEOF'
+          #!/bin/bash
+          set -e
+          PROJEKT="$1"; NAZOV="${2:-Moja aplikacia}"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)/android.jar
+          rm -rf /tmp/web; mkdir -p /tmp/web/src/sk/vasek/webapp /tmp/web/classes /tmp/web/dex /tmp/web/assets
+          WEBROOT="$PROJEKT"
+          if [ -f "$PROJEKT/package.json" ] && grep -q '"build"' "$PROJEKT/package.json" && command -v npm >/dev/null 2>&1; then
+            echo 'Web projekt s build skriptom, stavam ho.'
+            (cd "$PROJEKT" && (npm ci --legacy-peer-deps || npm install --legacy-peer-deps) && npm run build) || echo 'Web build zlyhal, skusam povodne subory.'
+            for D in dist build out; do if [ -f "$PROJEKT/$D/index.html" ]; then WEBROOT="$PROJEKT/$D"; break; fi; done
+          fi
+          cp -r "$WEBROOT"/. /tmp/web/assets/
+          rm -rf /tmp/web/assets/.git /tmp/web/assets/node_modules
+          if [ ! -f /tmp/web/assets/index.html ]; then echo 'CHYBA: index.html sa nenasiel v koreni projektu.'; exit 1; fi
+          cat > /tmp/web/src/sk/vasek/webapp/MainActivity.java <<'JAVA'
+          package sk.vasek.webapp;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+          public class MainActivity extends Activity {
+            private WebView web;
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              web = new WebView(this);
+              WebSettings s = web.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setAllowFileAccess(true);
+              web.setWebViewClient(new WebViewClient());
+              setContentView(web);
+              web.loadUrl("file:///android_asset/index.html");
+            }
+            @Override public void onBackPressed() {
+              if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+            }
+          }
+          JAVA
+          NAZOV="$NAZOV" python3 - <<'PY'
+          import os, xml.sax.saxutils as x
+          nazov = x.escape(os.environ.get('NAZOV', 'Moja aplikacia'), {'"': '&quot;'})
+          manifest = '''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="sk.vasek.webapp" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+            <uses-permission android:name="android.permission.INTERNET" />
+            <application android:label="''' + nazov + '''" android:allowBackup="false" android:usesCleartextTraffic="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name=".MainActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          '''
+          open('/tmp/web/AndroidManifest.xml', 'w', encoding='utf-8').write(manifest)
+          PY
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$PLATFORM" -d /tmp/web/classes /tmp/web/src/sk/vasek/webapp/MainActivity.java
+          "$BT/d8" --lib "$PLATFORM" --min-api 24 --output /tmp/web/dex $(find /tmp/web/classes -name '*.class')
+          "$BT/aapt2" link -o /tmp/web/unsigned.apk -I "$PLATFORM" --manifest /tmp/web/AndroidManifest.xml --min-sdk-version 24 --target-sdk-version 35 --version-code 1 --version-name 1.0 -A /tmp/web/assets
+          (cd /tmp/web/dex && zip -q /tmp/web/unsigned.apk classes.dex)
+          keytool -genkeypair -keystore /tmp/web/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1 || true
+          "$BT/zipalign" -f -p 4 /tmp/web/unsigned.apk /tmp/web/aligned.apk
+          mkdir -p vystup
+          "$BT/apksigner" sign --ks /tmp/web/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out vystup/Aplikacia.apk /tmp/web/aligned.apk
+          echo WEB_APK_HOTOVE
+          WEBEOF
+          cat > /tmp/postav-manual.sh <<'MANEOF'
+          #!/bin/bash
+          set -e
+          PROJEKT="$1"; NAZOV="${2:-Moja aplikacia}"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)/android.jar
+          MANIFEST=$(find "$PROJEKT" -name AndroidManifest.xml -not -path '*/build/*' | head -1)
+          if [ -z "$MANIFEST" ]; then echo 'CHYBA: AndroidManifest.xml sa nenasiel.'; exit 1; fi
+          ROOT=$(dirname "$MANIFEST")
+          case "$ROOT" in */src/main) ROOT=$(dirname "$(dirname "$ROOT")");; esac
+          case "$ROOT" in */app) if [ -d "$ROOT/src/main" ]; then :; fi;; esac
+          echo "Manifest: $MANIFEST  Koren zdrojov: $ROOT"
+          if grep -rqsE 'import (androidx\.|com\.google\.android\.material)' "$ROOT" --include='*.java' --include='*.kt'; then
+            echo 'CHYBA: Zdroj pouziva AndroidX/Material kniznice. Tie potrebuju Gradle projekt.'
+            echo 'Posli ZIP celeho Gradle projektu (settings.gradle + app), nie len zdroje.'
+            exit 1
+          fi
+          rm -rf /tmp/man; mkdir -p /tmp/man/classes /tmp/man/dex /tmp/man/gen
+          RESARG=''
+          for R in "$ROOT/res" "$ROOT/src/main/res" "$ROOT/app/src/main/res"; do
+            if [ -d "$R" ]; then "$BT/aapt2" compile --dir "$R" -o /tmp/man/res.zip; RESARG=/tmp/man/res.zip; break; fi
+          done
+          ASSETS=''
+          for A in "$ROOT/assets" "$ROOT/src/main/assets" "$ROOT/app/src/main/assets"; do
+            if [ -d "$A" ]; then ASSETS="$A"; break; fi
+          done
+          if [ -n "$ASSETS" ]; then
+            "$BT/aapt2" link -o /tmp/man/unsigned.apk -I "$PLATFORM" --manifest "$MANIFEST" --min-sdk-version 24 --target-sdk-version 35 --java /tmp/man/gen -A "$ASSETS" $RESARG
+          else
+            "$BT/aapt2" link -o /tmp/man/unsigned.apk -I "$PLATFORM" --manifest "$MANIFEST" --min-sdk-version 24 --target-sdk-version 35 --java /tmp/man/gen $RESARG
+          fi
+          find "$ROOT" /tmp/man/gen -name '*.java' -not -path '*/build/*' > /tmp/man/sources.txt
+          find "$ROOT" -name '*.kt' -not -path '*/build/*' > /tmp/man/kotlin.txt
+          LIBS=$(find "$ROOT" -name '*.jar' -not -path '*/build/*' | tr '\n' ':' | sed 's/:$//')
+          CP="$PLATFORM"
+          if [ -n "$LIBS" ]; then CP="$PLATFORM:$LIBS"; fi
+          if [ -s /tmp/man/kotlin.txt ]; then
+            echo 'Kotlin zdroje najdene, stahujem Kotlin kompilator.'
+            curl -fsSL -o /tmp/kotlin.zip https://github.com/JetBrains/kotlin/releases/download/v2.0.21/kotlin-compiler-2.0.21.zip
+            unzip -q -o /tmp/kotlin.zip -d /tmp
+            /tmp/kotlinc/bin/kotlinc -classpath "$CP" -d /tmp/man/classes @/tmp/man/kotlin.txt $(cat /tmp/man/sources.txt) || /tmp/kotlinc/bin/kotlinc -classpath "$CP" -d /tmp/man/classes @/tmp/man/kotlin.txt
+            if [ -s /tmp/man/sources.txt ]; then javac -encoding UTF-8 -source 8 -target 8 -classpath "$CP:/tmp/man/classes" -d /tmp/man/classes @/tmp/man/sources.txt || true; fi
+          else
+            javac -encoding UTF-8 -source 8 -target 8 -classpath "$CP" -d /tmp/man/classes @/tmp/man/sources.txt
+          fi
+          JARS=''
+          for J in $(find "$ROOT" -name '*.jar' -not -path '*/build/*'); do JARS="$JARS $J"; done
+          "$BT/d8" --lib "$PLATFORM" --min-api 24 --output /tmp/man/dex $(find /tmp/man/classes -name '*.class') $JARS
+          (cd /tmp/man/dex && zip -q /tmp/man/unsigned.apk classes.dex)
+          if find "$ROOT" \( -iname CMakeLists.txt -o -iname Android.mk -o -name '*.c' -o -name '*.cpp' -o -name '*.cc' -o -name '*.cxx' \) -not -path '*/build/*' 2>/dev/null | grep -q .; then
+            echo 'C/C++ zdroje najdene, kompilujem kniznicu cez Android NDK.'
+            bash /tmp/postav-c.sh "$ROOT" "$NAZOV" /tmp/man
+          fi
+          for SO in $(find "$ROOT" -name '*.so' -not -path '*/build/*'); do
+            ABI=$(basename "$(dirname "$SO")")
+            mkdir -p "/tmp/man/lib/$ABI"; cp "$SO" "/tmp/man/lib/$ABI/"
+          done
+          if [ -d /tmp/man/lib ]; then (cd /tmp/man && zip -q -r unsigned.apk lib); fi
+          keytool -genkeypair -keystore /tmp/man/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1 || true
+          "$BT/zipalign" -f -p 4 /tmp/man/unsigned.apk /tmp/man/aligned.apk
+          mkdir -p vystup
+          "$BT/apksigner" sign --ks /tmp/man/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out vystup/Aplikacia.apk /tmp/man/aligned.apk
+          echo MANUAL_APK_HOTOVE
+          MANEOF
+          cat > /tmp/postav-godot.sh <<'GODEOF'
+          #!/bin/bash
+          set -e
+          PROJEKT="$1"; NAZOV="${2:-Moja hra}"
+          VER=$(grep -o '"4\.[0-9]*' "$PROJEKT/project.godot" | head -1 | tr -d '"')
+          if [ -z "$VER" ]; then VER=4.3; fi
+          GODOT_VER="${VER}-stable"
+          echo "Godot verzia: $GODOT_VER"
+          cd /tmp
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_linux.x86_64.zip"
+          unzip -q -o godot.zip
+          GODOT=$(find /tmp -maxdepth 1 -name 'Godot_v*_linux.x86_64' | head -1)
+          chmod +x "$GODOT"
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${VER}.stable
+          unzip -q -o templates.tpz -d /tmp/tpz
+          cp -r /tmp/tpz/templates/* ~/.local/share/godot/export_templates/${VER}.stable/
+          keytool -genkeypair -keystore /tmp/godot-debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1 || true
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${VER}.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/debug_keystore = "/tmp/godot-debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          cd "$GITHUB_WORKSPACE/$PROJEKT"
+          if [ ! -f export_presets.cfg ]; then
+            echo 'export_presets.cfg chyba, vytvaram Android preset.'
+            cat > export_presets.cfg <<'PRESET'
+          [preset.0]
+          name="Android"
+          platform="Android"
+          runnable=true
+          dedicated_server=false
+          custom_features=""
+          export_filter="all_resources"
+          include_filter=""
+          exclude_filter=""
+          export_path="../vystup/Aplikacia.apk"
+          encryption_include_filters=""
+          encryption_exclude_filters=""
+          encrypt_pck=false
+          encrypt_directory=false
+          [preset.0.options]
+          custom_template/debug=""
+          custom_template/release=""
+          gradle_build/use_gradle_build=false
+          gradle_build/gradle_build_directory=""
+          gradle_build/android_source_template=""
+          gradle_build/compress_native_libraries=false
+          gradle_build/export_format=0
+          architectures/armeabi-v7a=false
+          architectures/arm64-v8a=true
+          architectures/x86=false
+          architectures/x86_64=false
+          version/code=1
+          version/name="1.0"
+          package/unique_name="sk.vasek.hra"
+          package/name="Moja hra"
+          package/signed=true
+          package/app_category=2
+          package/retain_data_on_uninstall=false
+          package/exclude_from_recents=false
+          package/show_in_android_tv=false
+          package/show_in_launcher=true
+          package/show_as_launcher_app=false
+          launcher_icons/main_192x192=""
+          launcher_icons/adaptive_foreground_432x432=""
+          launcher_icons/adaptive_background_432x432=""
+          graphics/opengl_debug=false
+          xr_features/xr_mode=0
+          screen/immersive_mode=true
+          screen/support_small=true
+          screen/support_normal=true
+          screen/support_large=true
+          screen/support_xlarge=true
+          user_data_backup/allow=false
+          command_line/extra_args=""
+          apk_expansion/enable=false
+          permissions/custom_permissions=PackedStringArray()
+          PRESET
+          fi
+          PRESET=$(grep -m1 '^name=' export_presets.cfg | cut -d'"' -f2)
+          if [ -z "$PRESET" ]; then PRESET=Android; fi
+          mkdir -p "$GITHUB_WORKSPACE/vystup"
+          "$GODOT" --headless --path . --export-debug "$PRESET" "$GITHUB_WORKSPACE/vystup/Aplikacia.apk" || "$GODOT" --headless --path . --export-release "$PRESET" "$GITHUB_WORKSPACE/vystup/Aplikacia.apk"
+          echo GODOT_APK_HOTOVE
+          GODEOF
+          cat > /tmp/postav-python.sh <<'PYEOF2'
+          #!/bin/bash
+          set -e
+          PROJEKT="$1"; NAZOV="${2:-Moja aplikacia}"
+          echo 'Python stavba cez Buildozer je pokusna a trva dlho.'
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git zip unzip autoconf libtool pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev automake
+          pip install --upgrade pip buildozer cython==0.29.36
+          cd "$PROJEKT"
+          if [ ! -f buildozer.spec ]; then
+            buildozer init
+            sed -i 's/^title =.*/title = Aplikacia/' buildozer.spec || true
+            sed -i 's/^package.name =.*/package.name = aplikacia/' buildozer.spec || true
+            sed -i 's/^package.domain =.*/package.domain = sk.vasek/' buildozer.spec || true
+            sed -i 's/^# *android.api.*/android.api = 33/' buildozer.spec || true
+            sed -i 's/^# *android.minapi.*/android.minapi = 24/' buildozer.spec || true
+            sed -i 's/^# *android.accept_sdk_license.*/android.accept_sdk_license = True/' buildozer.spec || true
+            if [ -f requirements.txt ]; then REQ=$(tr '
+          ' ',' < requirements.txt | sed 's/,$//'); sed -i "s/^requirements =.*/requirements = python3,kivy,$REQ/" buildozer.spec || true; fi
+          fi
+          yes | buildozer android debug
+          mkdir -p "$GITHUB_WORKSPACE/vystup"
+          find bin -name '*.apk' -exec cp {} "$GITHUB_WORKSPACE/vystup/Aplikacia.apk" \;
+          echo PYTHON_APK_HOTOVE
+          PYEOF2
+          cat > /tmp/postav-c.sh <<'CEOF'
+          #!/bin/bash
+          # C/C++ (Android NDK) stavba: cisty C projekt -> NativeActivity APK,
+          # alebo len kniznica .so pre manual Java projekt (treti argument).
+          set -e
+          PROJEKT="$1"; NAZOV="${2:-Moja aplikacia}"; LEN_LIB="$3"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          PLATFORM=$(ls -d "$ANDROID_HOME"/platforms/android-* | sort -V | tail -1)/android.jar
+
+          najdi_ndk() {
+            for D in "$ANDROID_NDK_HOME" "$ANDROID_NDK_ROOT" "$ANDROID_HOME"/ndk/*; do
+              if [ -n "$D" ] && [ -d "$D/toolchains/llvm" ]; then echo "$D"; return; fi
+            done
+          }
+          NDK=$(najdi_ndk)
+          if [ -z "$NDK" ]; then
+            echo "Instalujem Android NDK a CMake (len pre C/C++ projekty)..."
+            yes | sdkmanager --licenses >/dev/null 2>&1 || true
+            sdkmanager 'ndk;27.2.12479018' 'cmake;3.22.1'
+            NDK=$(najdi_ndk)
+          fi
+          if [ -z "$NDK" ]; then echo "CHYBA: Android NDK sa nepodarilo nainstalovat."; exit 1; fi
+          export ANDROID_NDK_HOME="$NDK" ANDROID_NDK_ROOT="$NDK"
+          echo "NDK: $NDK"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CMAKE_BIN=$(ls "$ANDROID_HOME"/cmake/*/bin/cmake 2>/dev/null | sort -V | tail -1)
+          if [ -z "$CMAKE_BIN" ]; then CMAKE_BIN=$(command -v cmake || true); fi
+
+          # Nazov kniznice: z manifestu (lib_name), z Java loadLibrary, inak main.
+          LIBNAME=""
+          MANIFEST=$(find "$PROJEKT" -name AndroidManifest.xml -not -path '*/build/*' | head -1)
+          if [ -n "$MANIFEST" ]; then
+            LIBNAME=$(grep -A1 'android.app.lib_name' "$MANIFEST" | grep -o 'android:value="[^"]*"' | head -1 | cut -d'"' -f2 || true)
+          fi
+          if [ -z "$LIBNAME" ]; then
+            LIBNAME=$(grep -rhs 'loadLibrary("' "$PROJEKT" --include='*.java' --include='*.kt' 2>/dev/null | head -1 | sed 's/.*loadLibrary("//;s/".*//' || true)
+          fi
+          if [ -z "$LIBNAME" ]; then LIBNAME=main; fi
+          echo "Kniznica: lib$LIBNAME.so"
+
+          if [ -n "$LEN_LIB" ]; then OUTLIB="$LEN_LIB/lib"; else OUTLIB=/tmp/capp/lib; rm -rf /tmp/capp; fi
+          mkdir -p "$OUTLIB"
+
+          CMAKELISTS=$(find "$PROJEKT" -iname CMakeLists.txt -not -path '*/build/*' -printf '%d %p\n' 2>/dev/null | sort -n | head -1 | cut -d' ' -f2-)
+          ANDROIDMK=$(find "$PROJEKT" -iname Android.mk -not -path '*/build/*' -printf '%d %p\n' 2>/dev/null | sort -n | head -1 | cut -d' ' -f2-)
+
+          for ABI in arm64-v8a armeabi-v7a; do
+            mkdir -p "$OUTLIB/$ABI"
+            if [ -n "$CMAKELISTS" ] && [ -n "$CMAKE_BIN" ]; then
+              echo "CMake stavba pre $ABI: $CMAKELISTS"
+              BDIR="/tmp/cbuild-$ABI"; rm -rf "$BDIR"
+              "$CMAKE_BIN" -S "$(dirname "$CMAKELISTS")" -B "$BDIR" \
+                -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+                -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-24 \
+                -DCMAKE_BUILD_TYPE=Release
+              "$CMAKE_BIN" --build "$BDIR" -j 4
+              SOS=$(find "$BDIR" -name '*.so')
+              if [ -z "$SOS" ]; then echo "CHYBA: CMake stavba nevyrobila ziadnu kniznicu .so."; exit 1; fi
+              for SO in $SOS; do cp "$SO" "$OUTLIB/$ABI/"; done
+            elif [ -n "$ANDROIDMK" ]; then
+              echo "ndk-build pre $ABI: $ANDROIDMK"
+              rm -rf "/tmp/ndkout-$ABI" "/tmp/ndklibs-$ABI"
+              "$NDK/ndk-build" NDK_PROJECT_PATH="$(dirname "$ANDROIDMK")" \
+                APP_BUILD_SCRIPT="$(cd "$(dirname "$ANDROIDMK")" && pwd)/$(basename "$ANDROIDMK")" \
+                APP_ABI="$ABI" APP_PLATFORM=android-24 \
+                NDK_OUT="/tmp/ndkout-$ABI" NDK_LIBS_OUT="/tmp/ndklibs-$ABI"
+              SOS=$(find "/tmp/ndklibs-$ABI" -name '*.so' 2>/dev/null)
+              if [ -z "$SOS" ]; then echo "CHYBA: ndk-build nevyrobil ziadnu kniznicu .so."; exit 1; fi
+              for SO in $SOS; do cp "$SO" "$OUTLIB/$ABI/"; done
+            else
+              echo "Priama clang stavba C/C++ zdrojov pre $ABI"
+              SOURCES=$(find "$PROJEKT" \( -name '*.c' -o -name '*.cpp' -o -name '*.cc' -o -name '*.cxx' \) \
+                -not -path '*/build/*' -not -path '*/test/*' -not -path '*/tests/*')
+              if [ -z "$SOURCES" ]; then
+                echo "CHYBA: V ZIPe nie su C/C++ zdroje (.c, .cpp), CMakeLists.txt ani Android.mk."
+                exit 1
+              fi
+              case "$ABI" in
+                arm64-v8a) TARGET=aarch64-linux-android24 ;;
+                *) TARGET=armv7a-linux-androideabi24 ;;
+              esac
+              EXTRA=""
+              INCLUDES=""
+              for H in $(find "$PROJEKT" \( -name '*.h' -o -name '*.hpp' \) -not -path '*/build/*' | xargs -r -n1 dirname | sort -u); do
+                INCLUDES="$INCLUDES -I$H"
+              done
+              if grep -rqs 'android_main' "$PROJEKT" --include='*.c' --include='*.cpp' --include='*.cc' --include='*.cxx' \
+                 && ! grep -rqs 'ANativeActivity_onCreate' "$PROJEKT" --include='*.c' --include='*.cpp' --include='*.cc' --include='*.cxx'; then
+                echo "Pridavam android_native_app_glue pre android_main."
+                EXTRA="$NDK/sources/android/native_app_glue/android_native_app_glue.c"
+                INCLUDES="$INCLUDES -I$NDK/sources/android/native_app_glue"
+              fi
+              if echo "$SOURCES" | grep -qE '\.(cpp|cc|cxx)$'; then
+                "$TOOLCHAIN/clang++" --target="$TARGET" -shared -fPIC -O2 $INCLUDES \
+                  $SOURCES $EXTRA -o "$OUTLIB/$ABI/lib$LIBNAME.so" \
+                  -landroid -llog -lm -ldl -static-libstdc++
+              else
+                "$TOOLCHAIN/clang" --target="$TARGET" -shared -fPIC -O2 $INCLUDES \
+                  $SOURCES $EXTRA -o "$OUTLIB/$ABI/lib$LIBNAME.so" \
+                  -landroid -llog -lm -ldl
+              fi
+            fi
+            # Hlavna kniznica musi mat nazov podla manifestu / loadLibrary.
+            if [ ! -f "$OUTLIB/$ABI/lib$LIBNAME.so" ]; then
+              NAJVACSIA=$(ls -S "$OUTLIB/$ABI"/*.so | head -1)
+              echo "Premenovavam $(basename "$NAJVACSIA") na lib$LIBNAME.so"
+              mv "$NAJVACSIA" "$OUTLIB/$ABI/lib$LIBNAME.so"
+            fi
+          done
+          ls -la "$OUTLIB/arm64-v8a" "$OUTLIB/armeabi-v7a"
+
+          # Kontrola vstupu: NativeActivity potrebuje ANativeActivity_onCreate
+          # (cez android_main + glue), JNI kniznica Java_ funkcie.
+          SYMBOLY=$("$TOOLCHAIN/llvm-nm" -D "$OUTLIB/arm64-v8a/lib$LIBNAME.so" 2>/dev/null || true)
+          if echo "$SYMBOLY" | grep -qE 'ANativeActivity_onCreate|android_main|Java_'; then
+            echo "Vstupny bod kniznice najdeny."
+          elif [ -n "$LEN_LIB" ]; then
+            echo "UPOZORNENIE: V kniznici nie je ANativeActivity_onCreate, android_main ani Java_ JNI funkcia."
+          else
+            echo "CHYBA: C kod nema vstup pre Android aplikaciu."
+            echo "Cisty C projekt potrebuje funkciu android_main (native_app_glue)"
+            echo "alebo ANativeActivity_onCreate. Samotny main() ako v pocitaci nestaci."
+            echo "Ak ma kod Java obrazovku, posli ZIP aj s AndroidManifest.xml a Java zdrojmi,"
+            echo "alebo cely Gradle projekt s CMakeLists.txt."
+            exit 1
+          fi
+
+          if [ -n "$LEN_LIB" ]; then echo C_KNIZNICA_HOTOVA; exit 0; fi
+
+          # Zabaleniu do NativeActivity APK.
+          mkdir -p /tmp/capp
+          if [ -z "$MANIFEST" ]; then
+            MANIFEST=/tmp/capp/AndroidManifest.xml
+            NAZOV="$NAZOV" LIBNAME="$LIBNAME" python3 - <<'PY'
+          import os, xml.sax.saxutils as x
+          nazov = x.escape(os.environ.get('NAZOV', 'Moja aplikacia'), {'"': '&quot;'})
+          lib = os.environ.get('LIBNAME', 'main')
+          manifest = '''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="sk.vasek.capp" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+            <uses-permission android:name="android.permission.INTERNET" />
+            <application android:label="''' + nazov + '''" android:hasCode="false" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+              <activity android:name="android.app.NativeActivity" android:exported="true" android:configChanges="orientation|keyboardHidden|screenSize">
+                <meta-data android:name="android.app.lib_name" android:value="''' + lib + '''" />
+                <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          '''
+          open('/tmp/capp/AndroidManifest.xml', 'w', encoding='utf-8').write(manifest)
+          PY
+          fi
+          RESARG=""
+          for R in "$PROJEKT/res" "$PROJEKT/src/main/res" "$PROJEKT/app/src/main/res"; do
+            if [ -d "$R" ]; then "$BT/aapt2" compile --dir "$R" -o /tmp/capp/res.zip; RESARG=/tmp/capp/res.zip; break; fi
+          done
+          ASSETS=""
+          for A in "$PROJEKT/assets" "$PROJEKT/src/main/assets" "$PROJEKT/app/src/main/assets"; do
+            if [ -d "$A" ]; then ASSETS="$A"; break; fi
+          done
+          if [ -n "$ASSETS" ]; then
+            "$BT/aapt2" link -o /tmp/capp/unsigned.apk -I "$PLATFORM" --manifest "$MANIFEST" --min-sdk-version 24 --target-sdk-version 35 -A "$ASSETS" $RESARG
+          else
+            "$BT/aapt2" link -o /tmp/capp/unsigned.apk -I "$PLATFORM" --manifest "$MANIFEST" --min-sdk-version 24 --target-sdk-version 35 $RESARG
+          fi
+          (cd /tmp/capp && zip -q -r unsigned.apk lib)
+          keytool -genkeypair -keystore /tmp/capp/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1 || true
+          "$BT/zipalign" -f -p 4 /tmp/capp/unsigned.apk /tmp/capp/aligned.apk
+          mkdir -p vystup
+          "$BT/apksigner" sign --ks /tmp/capp/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out vystup/Aplikacia.apk /tmp/capp/aligned.apk
+          echo C_APK_HOTOVE
+          CEOF
+
+          bash /tmp/postav.sh
+      - name: Zhrnutie
+        if: always()
+        run: |
+          echo "## Vaskov GitHub Pro" >> "$GITHUB_STEP_SUMMARY"
+          echo "Typ projektu: ${{ steps.typ.outputs.typ }}" >> "$GITHUB_STEP_SUMMARY"
+          ls -la vystup >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+      - name: Zverejni APK (release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          gh release view vaskov-apk >/dev/null 2>&1
+          if [ $? -eq 0 ]; then
+            gh release delete vaskov-apk --yes --cleanup-tag
+            echo 'Stary release odstraneny (chyba 404 pri mazani je neskodna).'
+          else
+            echo 'Release este neexistuje (404), vytvorim novy.'
+          fi
+          gh release create vaskov-apk vystup/Aplikacia.apk --title 'Postavena aplikacia' --notes 'APK postavene cez Vaskov GitHub Pro.'
+          if [ $? -ne 0 ]; then
+            echo 'Release uz existuje, nahravam APK cez neho.'
+            gh release upload vaskov-apk vystup/Aplikacia.apk --clobber
+          fi
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: postavena-aplikacia
+          path: vystup/*.apk
+          if-no-files-found: error
+          retention-days: 14
