@@ -165,21 +165,20 @@
                 simulationInterval = setInterval(() => {
                     const randomUser = sampleUsers[Math.floor(Math.random() * sampleUsers.length)];
                     const randomText = sampleComments[Math.floor(Math.random() * sampleComments.length)];
-                    const fullComment = `${randomUser} hovorí: ${randomText}`;
+                    const fullComment = `${randomUser}: ${randomText}`;
                     
                     lastCommentText = fullComment;
                     commentHistory.unshift(fullComment);
-                    
                     if (commentHistory.length > 20) commentHistory.pop();
-
+                    
                     updateFeedDisplay();
                     announce(fullComment);
                 }, 4000);
             } else {
                 toggleBtn.textContent = "Spustiť počúvanie";
-                toggleBtn.setAttribute('aria-label', "Spustiť alebo zastaviť počúvanie TikTok Live streamu");
+                toggleBtn.setAttribute('aria-label', "Spustiť počúvanie TikTok Live streamu");
                 statusDiv.textContent = "Stav: Zastavené.";
-                announce("Počúvanie TikTok Live bolo zastavené.");
+                announce("Počúvanie bolo zastavené.");
                 clearInterval(simulationInterval);
             }
         });
@@ -190,8 +189,8 @@
 
         clearBtn.addEventListener('click', () => {
             commentHistory = [];
-            updateFeedDisplay();
             lastCommentText = "Žiadne nové komentáre";
+            updateFeedDisplay();
             announce("História komentárov bola vymazaná.");
         });
     </script>
