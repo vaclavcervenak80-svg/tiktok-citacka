@@ -1,0 +1,7 @@
+1. Test otvorenia: Aplikácia sa načíta do 1 sekundy, TalkBack prečíta názov a stav pripojenia.
+2. Test hlavného tlačidla: Kliknutie na tlačidlo "Spustiť počúvanie" spustí simulátor alebo stream, čo TalkBack okamžite oznámi.
+3. Test funkcií (Komentáre): Príchod nového komentára je automaticky prečítaný cez `aria-live` bez straty kontextu.
+4. Test chýb: Pri strate spojenia sa zobrazí chovné hlásenie a oznam pre TalkBack.
+5. Test TalkBack navigácie: Všetky interaktívne prvky sú dostupné v logickom poradí zhora nadol.
+6. Test veľkého písma: Texty sú čitateľné a prispôsobujú sa nastaveniam systému.
+7. Test bez internetu: Aplikácia funguje v offline simulačnom režime a nepadá.
