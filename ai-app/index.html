@@ -103,7 +103,6 @@
 
         <section aria-labelledby="feed-heading">
             <h2 id="feed-heading" style="font-size: 22px; margin-top: 24px;">Živé komentáre</h2>
-            <!-- aria-live oznamuje nové príspevky pre TalkBack -->
             <div id="comment-feed" aria-live="polite" aria-atomic="false" tabindex="0">
                 <div class="comment-item">Zatiaľ žiadne komentáre. Spustite počúvanie.</div>
             </div>
@@ -141,6 +140,20 @@
             }, 100);
         }
 
+        function updateFeedDisplay() {
+            feedDiv.innerHTML = '';
+            if (commentHistory.length === 0) {
+                feedDiv.innerHTML = '<div class="comment-item">Zatiaľ žiadne komentáre. Spustite počúvanie.</div>';
+                return;
+            }
+            commentHistory.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'comment-item';
+                div.textContent = item;
+                feedDiv.appendChild(div);
+            });
+        }
+
         toggleBtn.addEventListener('click', () => {
             isRunning = !isRunning;
             if (isRunning) {
@@ -149,11 +162,10 @@
                 statusDiv.textContent = "Stav: Pripojené k TikTok Live (Simulácia)";
                 announce("Pripojené k TikTok Live. Počúvam komentáre.");
                 
-                // Spustenie simulácie prichádzajúcich komentárov (Inšpirované TiciFinity)
                 simulationInterval = setInterval(() => {
                     const randomUser = sampleUsers[Math.floor(Math.random() * sampleUsers.length)];
                     const randomText = sampleComments[Math.floor(Math.random() * sampleComments.length)];
-                    const fullComment = `${randomUser hovorí}: ${randomText}`;
+                    const fullComment = `${randomUser} hovorí: ${randomText}`;
                     
                     lastCommentText = fullComment;
                     commentHistory.unshift(fullComment);
@@ -163,12 +175,11 @@
                     updateFeedDisplay();
                     announce(fullComment);
                 }, 4000);
-
             } else {
                 toggleBtn.textContent = "Spustiť počúvanie";
                 toggleBtn.setAttribute('aria-label', "Spustiť alebo zastaviť počúvanie TikTok Live streamu");
-                statusDiv.textContent = "Stav: Nepripojené. Pripravené na spustenie.";
-                announce("Počúvanie zastavené.");
+                statusDiv.textContent = "Stav: Zastavené.";
+                announce("Počúvanie TikTok Live bolo zastavené.");
                 clearInterval(simulationInterval);
             }
         });
@@ -179,18 +190,10 @@
 
         clearBtn.addEventListener('click', () => {
             commentHistory = [];
-            lastCommentText = "Žiadne komentáre";
             updateFeedDisplay();
+            lastCommentText = "Žiadne nové komentáre";
             announce("História komentárov bola vymazaná.");
         });
-
-        function updateFeedDisplay() {
-            if (commentHistory.length === 0) {
-                feedDiv.innerHTML = '<div class="comment-item">Zatiaľ žiadne komentáre. Spustite počúvanie.</div>';
-                return;
-            }
-            feedDiv.innerHTML = commentHistory.map(c => `<div class="comment-item">${c}</div>`).join('');
-        }
     </script>
 </body>
 </html>
