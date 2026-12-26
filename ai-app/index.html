@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TikTok Live Čítačka Prístupná</title>
+    <style>
+        :root {
+            --bg-color: #000000;
+            --text-color: #ffffff;
+            --accent-color: #00ffcc;
+            --button-bg: #1a1a1a;
+            --button-border: #ffffff;
+            --focus-color: #ffff00;
+        }
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 16px;
+            font-size: 20px;
+            line-height: 1.5;
+        }
+        header {
+            border-bottom: 2px solid var(--accent-color);
+            padding-bottom: 12px;
+            margin-bottom: 16px;
+        }
+        h1 {
+            font-size: 28px;
+            margin: 0 0 8px 0;
+        }
+        .status {
+            font-size: 18px;
+            color: var(--accent-color);
+        }
+        button {
+            display: block;
+            width: 100%;
+            min-height: 64px;
+            background-color: var(--button-bg);
+            color: var(--text-color);
+            border: 3px solid var(--button-border);
+            border-radius: 12px;
+            font-size: 22px;
+            font-weight: bold;
+            margin-bottom: 16px;
+            padding: 12px;
+            text-align: center;
+            cursor: pointer;
+        }
+        button:focus {
+            outline: 4px solid var(--focus-color);
+            background-color: #333333;
+        }
+        .sr-only {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            border: 0;
+        }
+        #comment-feed {
+            border: 2px dashed var(--button-border);
+            border-radius: 8px;
+            padding: 12px;
+            min-height: 200px;
+            max-height: 400px;
+            overflow-y: auto;
+            background-color: #0d0d0d;
+        }
+        .comment-item {
+            padding: 10px;
+            border-bottom: 1px solid #333;
+            font-size: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1 tabindex="0">TikTok Live Čítačka</h1>
+        <div id="connection-status" class="status" aria-live="polite">Stav: Nepripojené. Pripravené na spustenie.</div>
+    </header>
+
+    <main>
+        <section aria-labelledby="controls-heading">
+            <h2 id="controls-heading" class="sr-only">Ovládacie prvky</h2>
+            <button id="toggle-stream" aria-label="Spustiť alebo zastaviť počúvanie TikTok Live streamu">
+                Spustiť počúvanie
+            </button>
+            <button id="repeat-last" aria-label="Zopakovať posledný prečítaný komentár">
+                Zopakovať posledný komentár
+            </button>
+            <button id="clear-feed" aria-label="Vymazať históriu komentárov">
+                Vymazať históriu
+            </button>
+        </section>
+
+        <section aria-labelledby="feed-heading">
+            <h2 id="feed-heading" style="font-size: 22px; margin-top: 24px;">Živé komentáre</h2>
+            <!-- aria-live oznamuje nové príspevky pre TalkBack -->
+            <div id="comment-feed" aria-live="polite" aria-atomic="false" tabindex="0">
+                <div class="comment-item">Zatiaľ žiadne komentáre. Spustite počúvanie.</div>
+            </div>
+        </section>
+    </main>
+
+    <div id="sr-announcer" class="sr-only" aria-live="assertive"></div>
+
+    <script>
+        const toggleBtn = document.getElementById('toggle-stream');
+        const repeatBtn = document.getElementById('repeat-last');
+        const clearBtn = document.getElementById('clear-feed');
+        const statusDiv = document.getElementById('connection-status');
+        const feedDiv = document.getElementById('comment-feed');
+        const announcer = document.getElementById('sr-announcer');
+
+        let isRunning = false;
+        let simulationInterval = null;
+        let lastCommentText = "Žiadne nové komentáre";
+        let commentHistory = [];
+
+        const sampleUsers = ["Anna_SVK", "Jozef123", "Mária_T", "Peter_Live", "Zuzana_H"];
+        const sampleComments = [
+            "Ahoj, parádny stream!",
+            "Ako sa máš?",
+            "Pozdravujem celú Bratislavu!",
+            "Super obsah, dajte odber!",
+            "Môžeš ukázať to pozadie?"
+        ];
+
+        function announce(message) {
+            announcer.textContent = "";
+            setTimeout(() => {
+                announcer.textContent = message;
+            }, 100);
+        }
+
+        toggleBtn.addEventListener('click', () => {
+            isRunning = !isRunning;
+            if (isRunning) {
+                toggleBtn.textContent = "Zastaviť počúvanie";
+                toggleBtn.setAttribute('aria-label', "Zastaviť počúvanie TikTok Live streamu");
+                statusDiv.textContent = "Stav: Pripojené k TikTok Live (Simulácia)";
+                announce("Pripojené k TikTok Live. Počúvam komentáre.");
+                
+                // Spustenie simulácie prichádzajúcich komentárov (Inšpirované TiciFinity)
+                simulationInterval = setInterval(() => {
+                    const randomUser = sampleUsers[Math.floor(Math.random() * sampleUsers.length)];
+                    const randomText = sampleComments[Math.floor(Math.random() * sampleComments.length)];
+                    const fullComment = `${randomUser hovorí}: ${randomText}`;
+                    
+                    lastCommentText = fullComment;
+                    commentHistory.unshift(fullComment);
+                    
+                    if (commentHistory.length > 20) commentHistory.pop();
+
+                    updateFeedDisplay();
+                    announce(fullComment);
+                }, 4000);
+
+            } else {
+                toggleBtn.textContent = "Spustiť počúvanie";
+                toggleBtn.setAttribute('aria-label', "Spustiť alebo zastaviť počúvanie TikTok Live streamu");
+                statusDiv.textContent = "Stav: Nepripojené. Pripravené na spustenie.";
+                announce("Počúvanie zastavené.");
+                clearInterval(simulationInterval);
+            }
+        });
+
+        repeatBtn.addEventListener('click', () => {
+            announce("Posledný komentár: " + lastCommentText);
+        });
+
+        clearBtn.addEventListener('click', () => {
+            commentHistory = [];
+            lastCommentText = "Žiadne komentáre";
+            updateFeedDisplay();
+            announce("História komentárov bola vymazaná.");
+        });
+
+        function updateFeedDisplay() {
+            if (commentHistory.length === 0) {
+                feedDiv.innerHTML = '<div class="comment-item">Zatiaľ žiadne komentáre. Spustite počúvanie.</div>';
+                return;
+            }
+            feedDiv.innerHTML = commentHistory.map(c => `<div class="comment-item">${c}</div>`).join('');
+        }
+    </script>
+</body>
+</html>
