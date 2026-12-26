@@ -1,0 +1,56 @@
+name: Copilot stavitel
+on:
+  workflow_dispatch:
+    inputs:
+      zadanie:
+        description: Zadanie
+        required: true
+        type: string
+      marker:
+        required: false
+        type: string
+      motor:
+        required: false
+        default: copilot
+        type: string
+permissions:
+  contents: write
+jobs:
+  copilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: AI motor pise kod
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZADANIE: ${{ inputs.zadanie }}
+          MOTOR: ${{ inputs.motor }}
+        run: |
+          echo "Motor: $MOTOR\n          if [ "$MOTOR" = "opencode" ]; then
+            npm install -g @opencode/cli
+            opencode run --model opencode/glm-5.3-flash-free "$ZADANIE" < /dev/null
+          elif [ "$MOTOR" = "kilo" ]; then
+            npm install -g @kilocode/cli
+            kilo run --auto "$ZADANIE" < /dev/null
+          else
+            if [ -z "$COPILOT_GITHUB_TOKEN" ]; then echo Chyba-chyba-secret; exit 1; fi
+            npm install -g @github/copilot
+            copilot -p "$ZADANIE" --allow-all-tools --no-ask-user
+          fi
+      - name: Ulozenie kodu
+        run: |
+          git config user.name 'Vaskov GitHub Pro'
+          git config user.email 'actions@github.com'
+          git add -A
+          git diff --cached --quiet || git commit -m 'AI aplikacia z GitHub Pro'
+          git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: copilot-aplikacia
+          path: ai-app
+          if-no-files-found: warn
